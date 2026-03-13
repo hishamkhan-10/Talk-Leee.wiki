@@ -1,10 +1,128 @@
-# Talk-Lee Frontend-roadmap.md
+## System Architecture
+- The Talk-lee platform is composed of four primary layers that work together to deliver real-time voice sessions while exposing configuration, operations, and observability through the dashboard:
+  - Frontend (Next.js Dashboard): the web UI that users and operators interact with to configure AI options, manage connectors, view sessions/records, and trigger workflows
+  - Backend API Layer: the authoritative system-of-record for users, tenants, configuration, and operational workflows; exposes REST endpoints consumed by the dashboard
+  - Session + Voice Pipeline: real-time session orchestration and audio processing that manages active calls and voice interaction flows
+  - Telephony Infrastructure: SIP routing and call handling systems that connect Talk-lee to carriers and BYO SIP providers
+
+### Architecture Flow
+```text
+Browser Dashboard
+        |
+        v
+Next.js Frontend
+        |
+        v
+Backend API
+        |
+        v
+Session Layer
+        |
+        v
+Call Stability Layer
+        |
+        v
+Voice Pipeline (C++)
+        |
+        v
+Asterisk
+        |
+        v
+OpenSIPS
+        |
+        v
+SIP Provider / BYO SIP
+```
+
+### Layer Responsibilities (High-Level)
+- Browser Dashboard: renders the UI, handles authenticated navigation, and triggers API calls (React Query + typed API modules)
+- Next.js Frontend: application shell, feature pages, UI components, and a small set of local Next route handlers used for proxying/prototyping in this repo
+- Backend API: validates auth/tenant context, persists configuration and workflows, and provides endpoints for dashboard features (connectors, meetings, reminders, email, voice configuration)
+- Session Layer: manages the lifecycle of live sessions (call initiation, session state, handoffs) and exposes session-related operations to the backend
+- Call Stability Layer: focuses on resiliency during live calls (reconnect/retry strategies, health checks, and graceful degradation)
+- Voice Pipeline (C++): real-time audio/voice processing and integration glue used during active calls
+- Asterisk: core telephony engine handling call setup/media bridging and interaction with SIP systems
+- OpenSIPS: SIP proxy/routing and policy layer that routes calls to upstream carriers or BYO SIP endpoints
+- SIP Provider / BYO SIP: external carrier/provider interface or partner-managed SIP infrastructure
+
+### How the Frontend Fits In
+- The Next.js dashboard does not talk directly to SIP infrastructure. It interacts with the platform via the Backend API.
+- Configuration and workflows created in the dashboard (AI provider settings, connector state, meeting/reminder actions, email templates) are persisted and enforced by the Backend API.
+- Live session and call operations surface through the Backend API, which coordinates downstream session and telephony layers.
 
 ## 1) Project Overview
 - Framework: Next.js App Router (Next 15) + React 19 ([package.json](file:///c:/Users/User/Desktop/Talk-Leee/package.json))
 - UI approach: Tailwind CSS v4 + a shadcn-style component set in `src/components/ui` (see [globals.css](file:///c:/Users/User/Desktop/Talk-Leee/src/app/globals.css))
 - Data layer: TanStack React Query v5 for server state + a few lightweight client stores for UI/local persistence (see [app-providers.tsx](file:///c:/Users/User/Desktop/Talk-Leee/src/components/providers/app-providers.tsx), [notifications.ts](file:///c:/Users/User/Desktop/Talk-Leee/src/lib/notifications.ts), [email-audit.ts](file:///c:/Users/User/Desktop/Talk-Leee/src/lib/email-audit.ts))
 - API strategy: a custom HTTP client + typed “API modules” and React Query hooks; plus a local `/api/v1/*` Next route acting as a dev/prototype backend for many features (see [http-client.ts](file:///c:/Users/User/Desktop/Talk-Leee/src/lib/http-client.ts), [api-hooks.ts](file:///c:/Users/User/Desktop/Talk-Leee/src/lib/api-hooks.ts), [route.ts](file:///c:/Users/User/Desktop/Talk-Leee/src/app/api/v1/%5B...path%5D/route.ts))
+
+## Environment Configuration
+- The frontend uses environment variables (typically via `.env.local`) to select backend routing, control observability integration, and set runtime environment behavior.
+
+### Frontend Environment Variables
+| Variable | Purpose |
+| --- | --- |
+| `NEXT_PUBLIC_API_BASE_URL` | Base URL used by the frontend to call backend APIs. If unset, the app may fallback to local `/api/v1` behavior depending on runtime and environment defaults. |
+| `NEXT_PUBLIC_SENTRY_DSN` | Enables Sentry monitoring for client-side error reporting when configured. |
+| `NEXT_PUBLIC_APP_ENV` | Defines the application environment: `development`, `staging`, or `production`. |
+
+### `NEXT_PUBLIC_APP_ENV` Values
+- `development`
+- `staging`
+- `production`
+
+### Example: `.env.local`
+```bash
+NEXT_PUBLIC_API_BASE_URL=http://localhost:3100/api/v1
+NEXT_PUBLIC_APP_ENV=development
+```
+
+### Environment Rules
+- Production deployments must define `NEXT_PUBLIC_API_BASE_URL`.
+- Local development may fallback to `/api/v1` when `NEXT_PUBLIC_API_BASE_URL` is not set (see [env.ts](file:///c:/Users/User/Desktop/Talk-Leee/src/lib/env.ts#L55-L66)).
+
+## Development Workflow
+### Start the Project
+```bash
+npm install
+npm run dev
+```
+
+- The application runs at: `http://localhost:3000`
+
+### Connecting to Backend Environments
+- Local backend:
+  - `NEXT_PUBLIC_API_BASE_URL=http://localhost:3100/api/v1`
+- Remote development backend:
+  - `NEXT_PUBLIC_API_BASE_URL=https://dev-api.talklee.ai`
+
+### Testing
+```bash
+npm run test
+npm run test:visual
+```
+
+### Linting and Type Checking
+```bash
+npm run lint
+npm run typecheck
+```
+
+### Storybook
+```bash
+npm run storybook
+```
+
+- Storybook is used for UI component development and visual testing of shared primitives under `src/components/ui`.
+
+## Local dev commands (canonical):
+  - `npm run dev`
+  - `npm run lint`
+  - `npm run typecheck`
+  - `npm run test`
+  - `npm run test:visual`
+  - `npm run storybook`
+  ([package.json](file:///c:/Users/User/Desktop/Talk-Leee/package.json))
 
 ## 2) Folder Structure & Key Files
 - `src/app/*`: App Router pages + local API routes
@@ -78,32 +196,102 @@
 - AI Voices
   - Page: [ai-voices/page.tsx](file:///c:/Users/User/Desktop/Talk-Leee/src/app/ai-voices/page.tsx)
   - Route: [api/voices/route.ts](file:///c:/Users/User/Desktop/Talk-Leee/src/app/api/voices/route.ts) (server-side aggregation/proxy)
- 
-
 
 - Connectors
   - Page: [settings/connectors/page.tsx](file:///c:/Users/User/Desktop/Talk-Leee/src/app/settings/connectors/page.tsx)
   - UX includes postMessage / BroadcastChannel refresh after OAuth callbacks
 - Email
-  - Page: [email/page.tsx](file:///c:/Users/User/Desktop/Talk-Leee/src/app/email/page.tsx)
+  - Page: [email/page.tsx](file:///c:/Users/User/Desktop/Talk-Leee/src/app/email/page.tsx)!
   - UI includes templates panel, send modal, and local audit history (see [email-audit.ts](file:///c:/Users/User/Desktop/Talk-Leee/src/lib/email-audit.ts))
+<img width="1366" height="648" alt="image" src="https://github.com/user-attachments/assets/951abfcb-e4be-4bea-a0fd-d247d31fa54c" />
+
 - Meetings
   - Page: [meetings/page.tsx](file:///c:/Users/User/Desktop/Talk-Leee/src/app/meetings/page.tsx)
-  - Uses React Query hooks for calendar events + create/cancel; gated by connectors (calendar + email) via `RouteGuard`
+  - Uses React Query hooks for calendar events + create/cancel; gated by connectors (calendar + email) 
+<img width="1366" height="648" alt="image" src="https://github.com/user-attachments/assets/6956b6b3-e308-4171-912f-debb8fdd21ee" />
+
 - Reminders
   - Page: [reminders/page.tsx](file:///c:/Users/User/Desktop/Talk-Leee/src/app/reminders/page.tsx)
   - Uses React Query hooks, filtering/grouping utilities, and cross-tab refresh
+<img width="1366" height="647" alt="image" src="https://github.com/user-attachments/assets/d2f1cdcb-d27a-4ecd-9ea5-ae6368ecb847" />
+
 - Assistant
   - Landing: [assistant/page.tsx](file:///c:/Users/User/Desktop/Talk-Leee/src/app/assistant/page.tsx)
   - Actions: [assistant/actions/page.tsx](file:///c:/Users/User/Desktop/Talk-Leee/src/app/assistant/actions/page.tsx) (rich UI: audit log, filtering, downloads, execution)
+<img width="1366" height="649" alt="image" src="https://github.com/user-attachments/assets/60c37c92-4375-4fba-9f5d-2ae68f00015a" />
+
 - Contacts import (CSV)
   - Page: [contacts/page.tsx](file:///c:/Users/User/Desktop/Talk-Leee/src/app/contacts/page.tsx)
   - Uses `dashboardApi.listCampaigns()` and `extendedApi.uploadCSV()` (both currently prototype-mode modules)
+<img width="1366" height="538" alt="image" src="https://github.com/user-attachments/assets/68259f18-3e62-40b1-93b1-5437938a73e3" />
+<img width="1366" height="229" alt="image" src="https://github.com/user-attachments/assets/552ff17c-52a3-4833-b4d3-51e27c86c567" />
+
 - Recordings
   - Page: [recordings/page.tsx](file:///c:/Users/User/Desktop/Talk-Leee/src/app/recordings/page.tsx)
   - Uses `extendedApi.listRecordings()` + stream URL helper (prototype-mode module)
-Screenshot:
+<img width="1366" height="648" alt="image" src="https://github.com/user-attachments/assets/f6b2d51f-9155-4b2d-876e-112cf3e41855" />
 
+- Campaigns
+  - Page: [campaigns/page.tsx](file:///c:/Users/User/Desktop/Talk-Leee/src/app/campaigns/page.tsx)
+  - Uses `extendedApi.campaigns()` + stream URL helper (prototype-mode module)
+<img width="1366" height="648" alt="image" src="https://github.com/user-attachments/assets/ae4b80ac-86bf-4927-8c7e-d0eea680a264" />
+<img width="1366" height="650" alt="image" src="https://github.com/user-attachments/assets/599201dc-4404-48c5-8b99-8f8877609838" />
+<img width="1366" height="565" alt="image" src="https://github.com/user-attachments/assets/ab11705b-16c0-4990-aaec-bbd0c5c73eea" />
+
+- Call History
+  - Page: [Callhistory/page.tsx](file:///c:/Users/User/Desktop/Talk-Leee/src/app/Callhistory/page.tsx)
+  - Uses `extendedApi.callhistory()` + stream URL helper (prototype-mode module)
+<img width="1366" height="648" alt="image" src="https://github.com/user-attachments/assets/ea324614-fc2e-4844-9bdf-a5f247ea4f00" />
+
+- Analytics
+  - Page: [analytics/page.tsx](file:///c:/Users/User/Desktop/Talk-Leee/src/app/analytics/page.tsx)
+  - Uses `extendedApi.analytics()` + stream URL helper (prototype-mode module)
+<img width="1366" height="648" alt="image" src="https://github.com/user-attachments/assets/1a026656-fa7e-417a-9880-01088cbc42a9" />
+<img width="1366" height="478" alt="image" src="https://github.com/user-attachments/assets/750769b9-8371-4ccb-bd10-d5742b0e534e" />
+
+-AI Options
+  - Page: [aioptions/page.tsx](file:///c:/Users/User/Desktop/Talk-Leee/src/app/aioptions/page.tsx)
+  - Uses `extendedApi.aioptions()` + stream URL helper (prototype-mode module)
+<img width="1366" height="641" alt="image" src="https://github.com/user-attachments/assets/8f57cddb-1bf6-46d7-8a1f-9cb132460d3b" />
+<img width="1366" height="622" alt="image" src="https://github.com/user-attachments/assets/feced866-a381-481a-9624-9d3960fe69ad" />
+<img width="1366" height="104" alt="image" src="https://github.com/user-attachments/assets/419b6757-3c02-4ad8-80a1-f473357cbd7a" />
+
+## Feature Ownership
+- Feature ownership helps developers and external partners identify the team responsible for maintenance, implementation decisions, and review routing.
+
+| Feature | Owner |
+| --- | --- |
+| AI Options | AI Team |
+| Voice Configuration | Voice Team |
+| Connectors | Integration Team |
+| Meetings | Scheduling Team |
+| Assistant Actions | Agent Team |
+
+## Feature Integration Status
+- This table indicates which frontend modules are production-ready end-to-end and which are still operating in prototype mode (local routes/dummy modules) and require a real backend at `NEXT_PUBLIC_API_BASE_URL`.
+
+| Feature | Status |
+| --- | --- |
+| AI Voices | Production |
+| Email | Production |
+| Meetings | Prototype |
+| Reminders | Prototype |
+| Contacts Import | Prototype |
+| Recordings | Prototype |
+
+## White-Label Compatibility
+- The Talk-lee frontend supports multi-tenant white-label deployments where multiple tenant organizations share the same codebase while keeping data and feature access isolated.
+
+### Key Capabilities
+- Tenant-scoped data: all feature data is expected to be tenant-isolated by the backend and surfaced in the dashboard per authenticated tenant context.
+- Configurable branding layer: partner-specific branding (logo, colors, naming) can be applied without changing core product flows.
+- Feature flagging per tenant: features can be enabled/disabled for a tenant to support phased rollouts and partner contracts.
+- Tenant-specific dashboard configuration: navigation, default views, and available modules can be tailored per tenant.
+
+### What White-Label Partners Receive
+- Custom branded dashboard aligned to partner identity
+- Restricted feature access via tenant-level feature flags and role-based access control
+- Tenant-isolated data governed by the Backend API and auth context
 
 ## 8) Styling, Theming & UI System
 - Tailwind v4 is used for styling (see dependencies in [package.json](file:///c:/Users/User/Desktop/Talk-Leee/package.json))
@@ -146,35 +334,20 @@ Screenshot:
 
 ### Screenshots and Links
 - Product imagery:
+  - [public/images/login-page.jpg](file:///c:/Users/User/Desktop/Talk-Leee/public/images/login-page.jpg)
+<img width="1366" height="648" alt="image" src="https://github.com/user-attachments/assets/607d0b2f-99e7-4cac-a4f7-0aac631a5e2d" />
 
-- [public/images/login-page.jpg]
-***
-(file:///c:/Users/User/Desktop/Talk-Leee/public/images/login-page.jpg)
-<img width="664" height="606" alt="image" src="https://github.com/user-attachments/assets/63ef8036-e09c-4ea5-9374-31e3a2b5c721" />
-- [public/images/ai-voice-section.jpg](file:///c:/Users/User/Desktop/Talk-Leee/public/images/ai-voice-section.jpg)
-<img width="1326" height="536" alt="image" src="https://github.com/user-attachments/assets/d9f157d0-8017-44aa-82bf-9d8f6a600faf" />
 - Visual regression snapshots (Playwright):
-- [home-hero-player-section.jpg](file:///c:/Users/User/Desktop/Talk-Leee/tests/home-hero-player-section.ts-snapshots/)
-<img width="1354" height="648" alt="image" src="https://github.com/user-attachments/assets/b8ffd1c1-f7fc-479e-a3a2-94fa31a09895" />
-- [home-secondary-hero-player-section.jpg](file:///c:/Users/User/Desktop/Talk-Leee/tests/home-secondary-hero-player-section.ts-snapshots/)
-<img width="1366" height="457" alt="image" src="https://github.com/user-attachments/assets/4127ec73-5b6b-4d67-b48e-643a6a3389a7" />
-- [public/images/phone-menu-bar.jpg](file:///c:/Users/User/Desktop/Talk-Leee/public/images/phone-menu-bar.jpg)
-<img width="237" height="482" alt="image" src="https://github.com/user-attachments/assets/8558f679-2812-42d6-9974-68c5b9a078ae" />
-- [dashboard-kpi-row-section.jpg](file:///c:/Users/User/Desktop/Talk-Leee/tests/dashboard-kpi-row-section.ts-snapshots/)
-<img width="1104" height="179" alt="image" src="https://github.com/user-attachments/assets/cd3b37ae-d826-4b72-9804-899a7ae2ddcf" />
-- [public/images/dashboard-sidebar.jpg](file:///c:/Users/User/Desktop/Talk-Leee/public/images/dashboard-sidebar.jpg)
-<img width="453" height="647" alt="image" src="https://github.com/user-attachments/assets/9aaf0971-dcbd-4f09-aa97-f77f44180fad" />
+  - [dashboard*](file:///c:/Users/User/Desktop/Talk-Leee/tests/dashboard.visual.spec.ts-snapshots/)
+<img width="1366" height="648" alt="image" src="https://github.com/user-attachments/assets/76c3c12c-aae7-4264-a1ed-d59de5024b41" />
+<img width="1366" height="509" alt="image" src="https://github.com/user-attachments/assets/1ae342ce-4dbb-4202-bc99-76dae7148004" />
+<img width="1366" height="528" alt="image" src="https://github.com/user-attachments/assets/406b3a13-1907-4591-9f1f-6ce40885c010" />
+<img width="1366" height="599" alt="image" src="https://github.com/user-attachments/assets/4183e1d9-5373-4f41-9d8e-935d6ec47119" />
+<img width="1366" height="649" alt="image" src="https://github.com/user-attachments/assets/aa05a3aa-7426-4a36-823f-e7975de35f24" />
 
-## Local dev commands (canonical):
-  `npm run dev`
-  `npm run lint`
-  `npm run typecheck`
-  `npm run test`
-  `npm run test:visual`
-  `npm run storybook`
-  ([package.json](file:///c:/Users/User/Desktop/Talk-Leee/package.json))
+  - [home-hero-player-*](file:///c:/Users/User/Desktop/Talk-Leee/tests/home-hero.video.visual.spec.ts-snapshots/)
+<img width="1366" height="648" alt="image" src="https://github.com/user-attachments/assets/913e727b-6bdf-45c5-8226-228fe57e2548" />
 
-## Run Servers:
-   - Local:        http://localhost:3000   
-   - Network:      http://192.168.3.52:3000
-> 1. * `__`
+  - [home-secondary-hero-player-*](file:///c:/Users/User/Desktop/Talk-Leee/tests/home-secondary-hero.video.visual.spec.ts-snapshots/)
+<img width="1366" height="648" alt="image" src="https://github.com/user-attachments/assets/c0eeb2e4-de8f-4a21-b519-9f93aefeed11" />
+
